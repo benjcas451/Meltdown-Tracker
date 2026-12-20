@@ -29,8 +29,8 @@ android {
         targetSdk = 37
         // Die CI uebergibt -PbuildNumber=<run_number> (siehe
         // .github/workflows/build-release.yml), lokal gilt der Fallback.
-        versionCode = (findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
-        versionName = "1.0.0"
+        versionCode = (findProperty("buildNumber") as String?)?.toIntOrNull() ?: 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {

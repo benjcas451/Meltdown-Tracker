@@ -56,31 +56,118 @@ import org.dwarftsch.meltdown.data.meldung
 
 /** Beschreibung der REST-API (Dialog „Aufbau API“). */
 private const val API_INFO_TEXT = """
-Die App spricht meltdown-tracker/api.php des Webservers an. Als Adresse genügt der Ordner (…/meltdown-tracker/), "api.php" ergänzt die App selbst. Alle Antworten sind JSON.
+Kurz gesagt
 
-Lesen (GET):
-• ?action=children – Kinder mit Anzahl der Einträge
-• ?action=entries&child_id=&limit=&offset= – Verlauf, neueste zuerst
-• ?action=entry&id= – ein Eintrag
+Im Modus "Lokal (SQLite)" bleibt alles auf diesem Gerät. Dann ist diese Seite nicht nötig.
 
-Schreiben (POST, JSON-Objekt):
-• ?action=child_create {name}
-• ?action=child_rename {id, name}
-• ?action=child_delete {id} – 409, solange das Kind Einträge hat
-• ?action=entry_create {child_id, intensity, create_time?, trigger?}
-• ?action=entry_update {id, child_id, create_time, intensity, trigger}
-• ?action=entry_delete {id}
+In den Server-Modi speichert die App Kinder und Einträge auf einem eigenen Server, damit mehrere Geräte dieselben Daten sehen. Dafür braucht der Server eine kleine Schnittstelle (API), die die Aufrufe unten beantwortet. Diese Schnittstelle gehört nicht zur App, man richtet sie selbst ein.
 
-Ein Eintrag hat die Felder id, child_id, child_name, create_time (UTC), create_time_local (Europe/Berlin), intensity (Ganzzahl 1 = mild bis 10 = maximal) und trigger (optionaler Auslöser, höchstens 200 Zeichen). Zeitpunkte schickt die App immer mit Zeitzonen-Offset; ohne Angabe setzt der Server die aktuelle Uhrzeit. Fehler kommen als {"error": "..."} mit passendem HTTP-Status.
+Eigenen Server einrichten
 
-Authentifizierung je nach Datenquelle:
-• Server (mTLS): Client-Zertifikat (client.crt + client.key), optional zusätzlich "X-API-Key: <Key>"
-• Server (Cloudflare Access): "CF-Access-Client-Id" und "CF-Access-Client-Secret", optional zusätzlich "X-API-Key: <Key>"
+1. Man braucht Webspace oder einen Server mit HTTPS, PHP und einer MariaDB- oder MySQL-Datenbank. Ein übliches Hosting-Paket genügt.
+2. In der Datenbank die zwei Tabellen anlegen. Die Befehle dafür stehen unter "Aufbau Datenbank".
+3. Einen Ordner anlegen, zum Beispiel https://example.org/meltdown-tracker/, und dort eine Datei api.php ablegen, die die Aufrufe unten beantwortet. Diese Seite enthält alles, was ein Entwickler oder eine KI braucht, um die Datei zu schreiben.
+4. Einen langen, zufälligen API-Key festlegen. Der Server antwortet nur, wenn die Anfrage ihn im Header "X-API-Key" mitbringt, sonst mit dem Status 401.
+5. Diese App hat keine eigene Datenquelle nur für den API-Key. Der einfachste Weg geht so: die Datenquelle "Server (Cloudflare Access)" wählen, Adresse und API-Key eintragen und die Felder "Client-ID" und "Client-Secret" leer lassen. Dann sendet die App nur den API-Key.
+6. Als Adresse den Ordner eintragen (https://example.org/meltdown-tracker/). "api.php" hängt die App selbst an. Die Adresse muss mit https:// beginnen.
+7. "Verbindung testen" antippen. Steht die Verbindung, über das Personen-Symbol oben das erste Kind anlegen.
+
+Mehr Schutz bieten ein Client-Zertifikat oder Cloudflare Access vor dem Server. Beides ist deutlich mehr Aufwand, siehe "Anmeldung".
+
+Grundregeln
+
+• Gelesen wird mit GET, geschrieben mit POST. Beim Schreiben schickt die App ein JSON-Objekt mit dem Content-Type "application/json".
+• Jede Antwort ist ein JSON-Objekt in UTF-8, auch nach dem Löschen. Kommt etwas anderes zurück, meldet die App einen Fehler.
+• Fehler kommen als {"error": "Text"} mit passendem HTTP-Status: 400 bei falscher Eingabe, 401 bei fehlendem oder falschem Key, 404 bei unbekanntem Aufruf, Kind oder Eintrag, 409 bei einem Konflikt. Die App zeigt den Text an.
+• Zeitpunkte speichert der Server in UTC.
+• Name eines Kindes: 1 bis 50 Zeichen, jeder Name nur einmal (Groß- und Kleinschreibung zählt nicht).
+• "intensity": ganze Zahl von 1 (mild) bis 10 (maximal).
+• "trigger": der Auslöser, freiwillig, höchstens 200 Zeichen. Ohne Auslöser steht dort null.
+• Zeitpunkt eines Eintrags: nicht vor dem Jahr 2000 und höchstens 60 Sekunden in der Zukunft.
+
+So sieht ein Eintrag in den Antworten aus:
+
+{"id": 42, "child_id": 1, "child_name": "Anna", "create_time": "2026-06-10T12:30:00Z", "create_time_local": "2026-06-10T14:30:00+02:00", "intensity": 7, "trigger": "Übermüdet"}
+
+• "create_time" ist der Zeitpunkt in UTC. Die App rechnet ihn in die Zeit des Geräts um.
+• "child_name" zeigt die App in der Liste an.
+• "create_time_local" ist derselbe Zeitpunkt in deutscher Zeit (Europe/Berlin). Die App wertet das Feld nicht aus.
+
+Diese Aufrufe braucht die App
+
+• GET <Basis-URL>api.php?action=children
+  Liste der Kinder, nach Namen sortiert. Auch "Verbindung testen" ruft das auf.
+  Antwort: {"children": [{"id": 1, "name": "Anna", "entries": 12}]}
+  "entries" ist die Zahl der Einträge des Kindes. Ist sie größer als 0, zeigt die App ein Schloss statt "Löschen".
+
+• GET <Basis-URL>api.php?action=entries&limit=50&offset=0
+  Die Liste "Verlauf", neueste zuerst. Ist ein Kind als Filter gewählt, kommt &child_id=1 dazu.
+  Antwort: {"entries": [...]} mit Einträgen wie oben.
+  Die App holt immer 50 Einträge. Für "Ältere Einträge laden" schickt sie den nächsten "offset". Kommen weniger als 50 zurück, bietet sie kein weiteres Laden an.
+
+• POST <Basis-URL>api.php?action=child_create
+  Legt ein Kind an. Body: {"name": "Anna"}
+  Antwort mit Status 201: {"child": {"id": 1, "name": "Anna", "entries": 0}}
+  Gibt es den Namen schon, kommt 409 mit {"error": "Diesen Namen gibt es bereits."}
+
+• POST <Basis-URL>api.php?action=child_rename
+  Benennt ein Kind um. Body: {"id": 1, "name": "Anna"}
+  Antwort: {"child": {...}}. Bei vergebenem Namen 409, bei unbekanntem Kind 404.
+
+• POST <Basis-URL>api.php?action=child_delete
+  Löscht ein Kind. Body: {"id": 1}
+  Antwort: {"ok": true, "deleted": 1}
+  Hat das Kind noch Einträge, kommt 409 mit {"error": "Kind hat noch Einträge im Verlauf und wird nicht gelöscht."}
+
+• POST <Basis-URL>api.php?action=entry_create
+  Legt einen Eintrag an. Body: {"child_id": 1, "intensity": 7}
+  Freiwillig dazu: "trigger": "Übermüdet" und "create_time": "2026-06-10T14:30:00+02:00".
+  Bei "Jetzt" lässt die App "create_time" weg, dann setzt der Server seine eigene Uhrzeit. Sonst schickt sie den Zeitpunkt immer mit Sekunden und Zeitzonen-Abstand, wie im Beispiel.
+  Antwort mit Status 201: {"entry": {...}}. Bei unbekanntem Kind 404.
+
+• POST <Basis-URL>api.php?action=entry_update
+  Ändert einen Eintrag. Body: {"id": 42, "child_id": 1, "create_time": "2026-06-10T14:30:00+02:00", "intensity": 7, "trigger": null}
+  Die App schickt immer alle fünf Felder. "trigger": null entfernt den Auslöser.
+  Antwort: {"entry": {...}}. Bei unbekanntem Eintrag oder Kind 404.
+
+• POST <Basis-URL>api.php?action=entry_delete
+  Löscht einen Eintrag. Body: {"id": 42}
+  Antwort: {"ok": true, "deleted": 42}. Bei unbekanntem Eintrag 404.
+
+Weitere Aufrufe des Servers
+
+Die App nutzt ihn nicht. Er ist praktisch für andere Programme.
+
+• GET <Basis-URL>api.php?action=entry&id=42
+  Ein einzelner Eintrag: {"entry": {...}}. Bei unbekanntem Eintrag 404.
+
+So streng ist der Server der Entwickler
+
+Ein eigener Server muss das nicht nachbauen. Die App hält sich aber daran.
+
+• Felder, die oben nicht genannt sind, lehnt er mit 400 ab.
+• "id", "child_id" und "intensity" müssen Zahlen sein, keine Texte in Anführungszeichen.
+• Bei "entry_update" genügen "id" und mindestens ein weiteres Feld.
+• "limit" darf 1 bis 500 sein (ohne Angabe 100), "offset" 0 bis 1000000.
+• Namen und Auslöser dürfen keine Steuerzeichen enthalten. Leerzeichen am Rand schneidet er ab.
+• "create_time" nimmt er auch ohne Zeitzone als "2026-06-10T14:30" an und liest es dann als deutsche Zeit.
+• Der Body darf höchstens 16384 Bytes groß sein, sonst kommt 413. Bei falscher Methode (GET statt POST oder umgekehrt) kommt 405.
+
+Anmeldung
+
+• Die App sendet den Header "X-API-Key: <Key>" in beiden Server-Modi mit, sobald ein Key eingetragen ist.
+• "Server (Cloudflare Access)": Sind Client-ID und Client-Secret eingetragen, sendet die App zusätzlich die Header "CF-Access-Client-Id: <ID>" und "CF-Access-Client-Secret: <Secret>". Cloudflare prüft sie, bevor die Anfrage den Server erreicht. Der Server der Entwickler verlangt dahinter weiterhin den Key. Sind die beiden Felder leer, bleibt nur der Key als Schutz.
+• "Server (mTLS)": Die App weist sich mit einem Client-Zertifikat aus. Dafür wählt man in den Einstellungen einen Ordner mit den Dateien client.crt und client.key (PEM-Format, Schlüssel ohne Passwort). Das Zertifikat prüft der Webserver, nicht die api.php. Ohne diese Dateien baut die App in diesem Modus keine Verbindung auf. Der Server der Entwickler verlangt bei gültigem Zertifikat keinen Key mehr.
+• Ohne HTTPS verbindet sich die App nicht.
 """
 
-/** Beschreibung der lokalen Datenbank (Dialog „Aufbau Datenbank“). */
+/** Beschreibung der Datenbank auf dem Gerät und der Tabellen eines eigenen Servers (Dialog "Aufbau Datenbank"). */
 private const val DB_INFO_TEXT = """
-Im Modus "Lokal (SQLite)" speichert die App alles in meltdown.db im app-privaten Speicher. Andere Apps haben keinen Zugriff, es findet keine Synchronisation statt.
+Es gibt zwei Datenbanken, je nach Datenquelle: eine auf diesem Gerät und eine auf dem eigenen Server.
+
+Auf diesem Gerät (Modus "Lokal (SQLite)")
+
+Die App speichert alles in der Datenbank meltdown.db im app-privaten Speicher. Andere Apps haben keinen Zugriff, es findet keine Synchronisation statt. Die App legt die Tabellen selbst an, man muss nichts einrichten.
 
 Tabelle "children":
 • id – INTEGER, Primärschlüssel
@@ -93,7 +180,38 @@ Tabelle "entries":
 • intensity – INTEGER, 1 (mild) bis 10 (maximal)
 • trigger_text – TEXT, optionaler Auslöser, höchstens 200 Zeichen
 
-Das entspricht dem Schema des Webservers.
+Auf dem eigenen Server (Server-Modi)
+
+Der Server braucht zwei Tabellen mit denselben Feldern. Auf dem Server der Entwickler heißen sie meltdown_children und meltdown_entries. Für MariaDB oder MySQL legen diese Befehle sie an, zuerst die Kinder, dann die Einträge:
+
+CREATE TABLE meltdown_children (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(50) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE meltdown_entries (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  child_id INT UNSIGNED NOT NULL,
+  create_time DATETIME NOT NULL,
+  intensity TINYINT UNSIGNED NOT NULL,
+  trigger_text VARCHAR(200) NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_time (create_time, id),
+  KEY idx_child_time (child_id, create_time),
+  CONSTRAINT chk_intensity CHECK (intensity BETWEEN 1 AND 10),
+  CONSTRAINT fk_child FOREIGN KEY (child_id) REFERENCES meltdown_children (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+• name: 1 bis 50 Zeichen, jeder Name nur einmal
+• create_time: Zeitpunkt in UTC
+• intensity: 1 bis 10
+• trigger_text: der Auslöser, ohne Auslöser NULL. In der API heißt das Feld "trigger".
+• ON DELETE RESTRICT: Die Datenbank löscht kein Kind, das noch Einträge hat. Die API antwortet dann mit 409.
+
+Welche Aufrufe der Server beantworten muss, steht unter "Aufbau API".
 
 Sicherung & Gerätewechsel
 
@@ -338,7 +456,8 @@ fun SettingsScreen(
                     GeheimFeld(
                         wert = cfClientSecret,
                         titel = "Client-Secret",
-                        hinweis = "Beide Teile nötig. Service Tokens laufen ab, standardmäßig nach einem Jahr.",
+                        hinweis = "Für Cloudflare Access beide Teile eintragen. Leer lassen, wenn der Server " +
+                            "nur den API-Key prüft. Service Tokens laufen ab, standardmäßig nach einem Jahr.",
                         onAenderung = {
                             cfClientSecret = it
                             settings.cfAccessClientSecret = it

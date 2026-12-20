@@ -14,7 +14,7 @@ Designsystem **Minze & Honig 2.0** wie die Web-Version.
 |---|---|
 | applicationId | `org.dwarftsch.meltdown` |
 | minSdk / targetSdk | 26 / 37 |
-| Server-Gegenstück | `www_apps_shared/meltdown-tracker/api.php` (Webserver) |
+| Server-Gegenstück | `meltdown-tracker/api.php` auf dem Webserver (nicht Teil dieses Repos, siehe „REST-API (Server)“) |
 
 ---
 
@@ -74,9 +74,10 @@ mit **genau** den erlaubten Feldern, denn unbekannte Felder lehnt der Server mit
 |---|---|
 | `GET ?action=children` | Kinder (`id`, `name`, `entries`) |
 | `GET ?action=entries[&child_id][&limit≤500][&offset]` | Verlauf, neueste zuerst |
+| `GET ?action=entry&id=` | Ein einzelner Eintrag. Die App ruft das nicht auf, es ist für andere Programme da. |
 | `POST ?action=child_create {name}` / `child_rename {id, name}` / `child_delete {id}` | Kinder |
 | `POST ?action=entry_create {child_id, intensity[, create_time][, trigger]}` | Eintrag anlegen |
-| `POST ?action=entry_update {id, child_id, create_time, intensity, trigger}` | Eintrag ändern (`trigger: null` löscht den Auslöser) |
+| `POST ?action=entry_update {id, child_id, create_time, intensity, trigger}` | Eintrag ändern (`trigger: null` löscht den Auslöser). Die App schickt immer alle fünf Felder, der Server nimmt auch `id` plus mindestens ein weiteres. |
 | `POST ?action=entry_delete {id}` | Eintrag löschen |
 
 **Zeitpunkte:**
@@ -88,6 +89,58 @@ mit **genau** den erlaubten Feldern, denn unbekannte Felder lehnt der Server mit
   doppelten Stunde der Zeitumstellung würde der Server als mehrdeutig
   ablehnen.
 - Ein unveränderter Zeitpunkt bleibt beim Bearbeiten sekundengenau erhalten.
+
+**Antworten:** immer ein JSON-Objekt, auch nach dem Löschen.
+
+| Aufruf | Antwort |
+|---|---|
+| `children` | `{"children": [{"id": 1, "name": "Anna", "entries": 12}]}`, nach Namen sortiert |
+| `entries`, `entry` | `{"entries": [Eintrag, …]}` bzw. `{"entry": Eintrag}` |
+| `child_create` (201), `child_rename` | `{"child": {"id", "name", "entries"}}` |
+| `entry_create` (201), `entry_update` | `{"entry": Eintrag}` |
+| `child_delete`, `entry_delete` | `{"ok": true, "deleted": <id>}` |
+
+Ein Eintrag: `id`, `child_id`, `child_name`, `create_time` (UTC, `2026-06-10T12:30:00Z`), `create_time_local`
+(Europe/Berlin, von der App nicht ausgewertet), `intensity`, `trigger` (oder `null`).
+
+Fehler: `{"error": "…"}` mit 400 (Eingabe), 401 (Key), 404 (Aufruf, Kind oder Eintrag unbekannt), 405 (falsche
+Methode), 409 (Name vergeben, Kind hat noch Einträge), 413 (Body über 16384 Bytes), 503 (nicht verfügbar).
+
+Die App holt den Verlauf in Seiten zu 50 (`limit=50`); kommen weniger zurück, gilt das als Ende.
+
+### Eigenen Server einrichten
+
+Die Server-Seite gehört nicht zu diesem Repo. Wer einen eigenen Server betreiben will, braucht HTTPS, PHP und
+MariaDB/MySQL, die zwei Tabellen unten und eine `api.php`, die die Aufrufe oben beantwortet und den Header
+`X-API-Key` prüft (sonst `401`). Dieselbe Anleitung steht in der App unter Einstellungen → „Aufbau API“ und
+„Aufbau Datenbank“.
+
+Eine Datenquelle nur für den API-Key hat die App nicht. Bleiben im Modus „Server (Cloudflare Access)“
+Client-ID und Client-Secret leer, sendet sie nur `X-API-Key`. Das ist der einfachste Weg für einen eigenen
+Server ohne mTLS und ohne Cloudflare.
+
+```sql
+CREATE TABLE meltdown_children (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(50) NOT NULL,                 -- 1 bis 50 Zeichen, jeder Name nur einmal
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE meltdown_entries (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  child_id INT UNSIGNED NOT NULL,
+  create_time DATETIME NOT NULL,             -- UTC
+  intensity TINYINT UNSIGNED NOT NULL,       -- 1 (mild) bis 10 (maximal)
+  trigger_text VARCHAR(200) NULL DEFAULT NULL, -- in der API: trigger
+  PRIMARY KEY (id),
+  KEY idx_time (create_time, id),
+  KEY idx_child_time (child_id, create_time),
+  CONSTRAINT chk_intensity CHECK (intensity BETWEEN 1 AND 10),
+  CONSTRAINT fk_child FOREIGN KEY (child_id) REFERENCES meltdown_children (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE     -- Kind mit Einträgen bleibt, API: 409
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```
 
 ## Offline-Betrieb (Server-Modi)
 
@@ -116,7 +169,8 @@ Stillzeit-App:
 
 ## Lokaler Modus (SQLite)
 
-`meltdown.db` spiegelt die Server-Migration `007_meltdown_tracker.sql`:
+`meltdown.db` hat dieselben Felder wie die Tabellen des Servers (dort `meltdown_children` und
+`meltdown_entries`, siehe „Eigenen Server einrichten“):
 - `children(id, name UNIQUE COLLATE NOCASE)`
 - `entries(id, child_id → children ON DELETE RESTRICT, create_time TEXT UTC, intensity 1–10, trigger_text)`
 
@@ -166,7 +220,7 @@ stillschweigend.** Die In-App-Erklärung (`DB_INFO_TEXT`) mitziehen.
 - `versionName` steht manuell in `app/build.gradle.kts`; Workflow und Tag lesen
   ihn von dort.
 - `versionCode` = `-PbuildNumber`; die CI übergibt `github.run_number`, lokal
-  gilt der Fallback 1. Branch-Builds und Releases laufen bewusst in **derselben**
+  gilt der Fallback 2. Branch-Builds und Releases laufen bewusst in **derselben**
   Workflow-Datei und teilen sich damit den Zähler. Getrennte Dateien hätten
   eigene Zähler, und Play lehnt einen schon einmal verwendeten `versionCode` ab.
 
