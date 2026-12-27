@@ -14,7 +14,7 @@ class ModelsTest {
 
     @Test
     fun `Name wird getrimmt und begrenzt wie auf dem Server`() {
-        assertEquals("Kurt", Grenzen.pruefeName("  Kurt ").getOrThrow())
+        assertEquals("Emil", Grenzen.pruefeName("  Emil ").getOrThrow())
         assertTrue(Grenzen.pruefeName("   ").isFailure)
         assertTrue(Grenzen.pruefeName("a".repeat(51)).isFailure)
         assertEquals("a".repeat(50), Grenzen.pruefeName("a".repeat(50)).getOrThrow())
