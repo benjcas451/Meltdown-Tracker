@@ -11,7 +11,7 @@ import java.time.Instant
 class WarteschlangeTest {
 
     private val t0 = Instant.parse("2026-10-30T10:00:00Z")
-    private val namen = mapOf(1L to "Kurt", 2L to "Mia")
+    private val namen = mapOf(1L to "Emil", 2L to "Mia")
     private fun name(id: Long) = namen[id] ?: "?"
 
     private fun eintrag(id: Long, kind: Long, minuten: Long, intensitaet: Int = 5) =

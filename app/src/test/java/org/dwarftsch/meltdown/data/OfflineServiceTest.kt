@@ -23,7 +23,7 @@ class OfflineServiceTest {
     /** Server-Attrappe: hält Einträge im Speicher, [fehler] simuliert das Netz. */
     private class Attrappe : MeltdownService {
         var fehler: Throwable? = null
-        val kinder = mutableListOf(Child(1, "Kurt", 0))
+        val kinder = mutableListOf(Child(1, "Emil", 0))
         val eintraege = mutableListOf<Entry>()
         val aufrufe = mutableListOf<String>()
         private var naechsteId = 100L
@@ -48,7 +48,7 @@ class OfflineServiceTest {
 
         override suspend fun createEntry(neu: EntryInput): Entry {
             pruefe("entry_create")
-            return Entry(naechsteId++, neu.childId, "Kurt", neu.createTime ?: Instant.now(), neu.intensity, neu.trigger)
+            return Entry(naechsteId++, neu.childId, "Emil", neu.createTime ?: Instant.now(), neu.intensity, neu.trigger)
                 .also { eintraege += it }
         }
 
@@ -79,7 +79,7 @@ class OfflineServiceTest {
         innen.fehler = ConnectException("weg")
         val platzhalter = offline.createEntry(EntryInput(1, null, 6, "Laden"))
         assertTrue(platzhalter.id < 0)
-        assertEquals("Kurt", platzhalter.childName)
+        assertEquals("Emil", platzhalter.childName)
         assertEquals(1, offline.zustand.value.ausstehend)
 
         innen.fehler = null

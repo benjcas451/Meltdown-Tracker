@@ -42,15 +42,15 @@ class ApiServiceTest {
     }
 
     private val eintragJson = """
-        {"id": 7, "child_id": 1, "child_name": "Kurt", "create_time": "2026-10-30T18:05:00Z",
+        {"id": 7, "child_id": 1, "child_name": "Emil", "create_time": "2026-10-30T18:05:00Z",
          "create_time_local": "2026-10-30T19:05:00+01:00", "intensity": 8, "trigger": null}
     """.trimIndent()
 
     @Test
     fun `Kinder lesen mit Headern und Action`() = runTest {
-        antworte(200, """{"children": [{"id": 1, "name": "Kurt", "entries": 3}]}""")
+        antworte(200, """{"children": [{"id": 1, "name": "Emil", "entries": 3}]}""")
         val kinder = api.getChildren()
-        assertEquals("Kurt", kinder.single().name)
+        assertEquals("Emil", kinder.single().name)
         assertEquals(3, kinder.single().entries)
 
         val anfrage = server.takeRequest()

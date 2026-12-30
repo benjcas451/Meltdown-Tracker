@@ -8,7 +8,7 @@ import java.time.Instant
 
 class LocalBackupServiceTest {
 
-    private val kinder = listOf(KindZeile(1, "Kurt"), KindZeile(2, "Mia"))
+    private val kinder = listOf(KindZeile(1, "Emil"), KindZeile(2, "Mia"))
     private val eintraege = listOf(
         EintragZeile(1, 1, Instant.parse("2026-10-30T18:05:00Z"), 7, "Übergang"),
         EintragZeile(2, 2, Instant.parse("2026-10-30T19:00:00Z"), 2, null),
@@ -39,7 +39,7 @@ class LocalBackupServiceTest {
 
     @Test
     fun `doppelte Namen ohne Gross-Kleinschreibung werden abgelehnt`() {
-        val json = LocalBackupService.exportJson(listOf(KindZeile(1, "Kurt"), KindZeile(2, "kurt")), emptyList())
+        val json = LocalBackupService.exportJson(listOf(KindZeile(1, "Emil"), KindZeile(2, "emil")), emptyList())
         assertTrue(fehlerText(json).contains("Doppelte Namen"))
     }
 
